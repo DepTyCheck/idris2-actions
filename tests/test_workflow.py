@@ -160,9 +160,22 @@ fi
         result = self.matrix(CUSTOM, '["nightly-example","latest"]')
         self.assertEqual(json.loads(result["collections"]), ["nightly-example", "latest"])
 
+    def test_local_collection_pin(self):
+        config = 'collection = "nightly-example" # project pin'
+        for requested in ("[]", '["nightly-example"]'):
+            result = self.matrix(config, requested)
+            self.assertEqual(json.loads(result["collections"]), ["nightly-example"])
+        for requested in ('["latest"]', '["nightly-example","HEAD"]'):
+            self.env["PACK_COLLECTIONS"] = requested
+            result = self.run_script(step("get-upstream-matrix", "Compute build collections")["run"], False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("ambiguous input", result.stderr)
+            self.assertIn(requested, result.stderr)
+            self.assertIn("nightly-example", result.stderr)
+
     def test_ordinary_and_nested_config(self):
         (self.root / "pack.toml").write_text(CUSTOM, encoding="utf-8")
-        for config in (None, 'collection="nightly-example"', "[idris2]\nextra-args=[]"):
+        for config in (None, '[packages.example]\ncollection="nightly-example"', "[idris2]\nextra-args=[]"):
             result = self.name_states(config)
             self.assertEqual(json.loads(result["collections"]), ["latest", "HEAD"])
             db = Path(self.env["PACK_STATE_DIR"]) / "db"

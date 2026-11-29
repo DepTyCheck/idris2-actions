@@ -14,7 +14,7 @@ on:
         type: string
         default: latest
       pack_collections:
-        description: JSON array of pack collections to build, e.g. ["latest"] or ["latest", "HEAD"]. Empty array keeps the automatic latest/HEAD selection.
+        description: JSON array of pack collections to build, e.g. ["latest"] or ["latest", "HEAD"]. A local pack.toml collection pin must match every requested collection.
         required: false
         type: string
         default: "[]"
@@ -180,15 +180,25 @@ jobs:
           PACK_COLLECTIONS: ${{ inputs.pack_collections }}
           PROJECT_DIR: ${{ steps.inspect.outputs.project_dir }}
         run: |
+          local_collection=""
           custom_compiler=false
           compiler_hash=""
           if [ -f "$PROJECT_DIR/pack.toml" ]; then
+            local_collection=$(tomlq -r '.collection // empty' "$PROJECT_DIR/pack.toml")
             custom_compiler=$(tomlq -r '(.idris2 // {}) | has("url") or has("commit")' "$PROJECT_DIR/pack.toml")
           fi
           if [ "$custom_compiler" = true ]; then
             compiler_hash=$(tomlq -c '[.idris2.url // "", .idris2.commit // ""]' "$PROJECT_DIR/pack.toml" | sha256sum | cut -c1-16)
           fi
           collections=$(jq -c . <<< "$PACK_COLLECTIONS")
+
+          if [ -n "$local_collection" ]; then
+            if ! jq -e --arg pin "$local_collection" 'type == "array" and all(.[]; . == $pin)' <<< "$collections" > /dev/null; then
+              echo "error: ambiguous input: workflow pack_collections $collections differs from collection '$local_collection' in local pack.toml" >&2
+              exit 1
+            fi
+            collections=$(jq -cn --arg pin "$local_collection" '[$pin]')
+          fi
 
           upstream=""
           if [ "$custom_compiler" = true ] && jq -e 'index("HEAD") != null' <<< "$collections" > /dev/null; then
@@ -197,7 +207,7 @@ jobs:
           fi
 
           if [ "$collections" != '[]' ]; then
-            echo "Using requested collections: $collections"
+            echo "Using collections: $collections"
           elif [ "$custom_compiler" = true ]; then
             collections='["latest"]'
           else

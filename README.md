@@ -51,7 +51,9 @@ commit = "..."
 ```
 
 A local `idris2.url` or `idris2.commit` override selects only `latest` by default.
-Explicit `pack_collections` are used as supplied, but including `HEAD` together with a custom compiler is an error.
+The workflow uses `pack_collections` as supplied.
+Including `HEAD` when the local `pack.toml` specifies a custom compiler is an error.
+If the local `pack.toml` pins a collection, requesting any other collection is also an error.
 
 A custom compiler appends `-$COMPILER_HASH` on that same string.
 `upload-pack-state` uses the `state` you pass as the artifact name.
@@ -92,7 +94,7 @@ jobs:
       # container_tag: latest
 
       # Optional. Default: []. JSON array of pack collections to build.
-      # Empty array keeps the automatic latest/HEAD selection.
+      # An empty array uses the local collection pin when present, otherwise automatic selection.
       # pack_collections: '["latest"]'
 
       # Optional. Default: []. JSON array of pack collections whose pre-build,
@@ -171,7 +173,7 @@ jobs:
 ## Using a single collection
 
 Sometimes you just want one build and to run a command against it.
-By default the `collections` array is ordered: element 0 is always `latest` (the `HEAD` entry, when present, is element 1).
+With automatic selection and no local collection pin, the `collections` array is ordered: element 0 is always `latest` (the `HEAD` entry, when present, is element 1).
 So pick the state by index and use a single job without a matrix.
 
 ```yaml
