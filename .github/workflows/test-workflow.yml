@@ -185,6 +185,31 @@ jobs:
       ipkg_path: ${{ matrix.ipkg_path }}
       # These only build & test
 
+  build-pinned-collection:
+    uses: DepTyCheck/idris2-actions/.github/workflows/build-and-test.yml@master
+    with:
+      ipkg_path: test_projects/test_pinned_collection/test_pinned_collection.ipkg
+      run_tests: false
+
+  check-pinned-collection:
+    needs: build-pinned-collection
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Verify the single pinned build and its uploaded artifact
+        env:
+          COLLECTIONS: ${{ needs.build-pinned-collection.outputs.collections }}
+          STATE: ${{ needs.build-pinned-collection.outputs.pack_state }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          jq -e '. == ["nightly-261009"]' <<< "$COLLECTIONS"
+          [[ "$STATE" == *-nightly-261009-nightly-261009-* ]]
+          artifacts=$(gh api --paginate "/repos/$REPO/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[].name')
+          grep -Fx -- "$STATE" <<< "$artifacts"
+
   # Force HEAD Build to fail and assert that latest Test still runs.
   build-failing-head:
     uses: DepTyCheck/idris2-actions/.github/workflows/build-and-test.yml@master

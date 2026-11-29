@@ -1,0 +1,3 @@
+package test_pinned_collection
+sourcedir = "src"
+modules = PinnedCollection

@@ -1,0 +1,6 @@
+collection = "nightly-261009"
+
+[custom.all.test_pinned_collection]
+type = "local"
+path = "."
+ipkg = "test_pinned_collection.ipkg"
