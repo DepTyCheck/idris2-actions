@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: "[]"
+      test_root:
+        description: Golden test directory relative to the checkout. Defaults to the local package’s test IPKG directory from pack.toml, falling back to tests under the project directory.
+        required: false
+        type: string
+        default: ""
       run_tests:
         description: Run `pack test` after building. Set false to only build and cache.
         required: false
@@ -443,7 +448,8 @@ jobs:
       - name: Test ${{ needs.build.outputs.package }}
         if: ${{ steps.restore.outcome == 'success' }}
         continue-on-error: ${{ contains(fromJSON(inputs.continue_on_error_collections), matrix.collection) }}
-        working-directory: ${{ needs.build.outputs.project_dir }}
-        env:
-          PACKAGE: ${{ needs.build.outputs.package }}
-        run: pack test "$PACKAGE"
+        uses: $/.github/actions/pack-test-golden-summary
+        with:
+          package: ${{ needs.build.outputs.package }}
+          working-directory: ${{ needs.build.outputs.project_dir }}
+          test-root: ${{ inputs.test_root }}

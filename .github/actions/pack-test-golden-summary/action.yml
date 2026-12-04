@@ -1,0 +1,52 @@
+name: Pack test golden summary
+description: Run pack test and summarize failed golden cases with their actual output.
+
+inputs:
+  package:
+    description: Package passed to pack test.
+    required: true
+  test-filter:
+    description: Optional single argument passed after the package.
+    default: ""
+  working-directory:
+    description: Checkout-relative directory where Pack runs.
+    default: .
+  test-root:
+    description: Checkout-relative golden test directory. Defaults to the local package’s test IPKG directory from pack.toml, falling back to tests under the working directory.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare temporary scripts checkout
+      id: scripts
+      shell: bash
+      env:
+        ACTION_REPOSITORY: ${{ github.action_repository || github.repository }}
+        ACTION_REF: ${{ github.action_ref || github.sha }}
+      run: |
+        cd "$GITHUB_WORKSPACE"
+        path=$(mktemp -d .idris2-actions.XXXXXXXX)
+        echo "path=$path" >> "$GITHUB_OUTPUT"
+        echo "repository=$ACTION_REPOSITORY" >> "$GITHUB_OUTPUT"
+        echo "ref=$ACTION_REF" >> "$GITHUB_OUTPUT"
+
+    - name: Check out golden test scripts
+      uses: actions/checkout@v7
+      with:
+        repository: ${{ steps.scripts.outputs.repository }}
+        ref: ${{ steps.scripts.outputs.ref }}
+        path: ${{ steps.scripts.outputs.path }}
+        sparse-checkout: /scripts/pack-test-golden-summary/
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+
+    - name: Run Pack and report golden failures
+      shell: bash
+      env:
+        SCRIPTS_CHECKOUT: ${{ steps.scripts.outputs.path }}
+        PACKAGE: ${{ inputs.package }}
+        TEST_FILTER: ${{ inputs.test-filter }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        TEST_ROOT: ${{ inputs.test-root }}
+      run: bash "$GITHUB_WORKSPACE/$SCRIPTS_CHECKOUT/scripts/pack-test-golden-summary/run.sh"

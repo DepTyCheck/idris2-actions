@@ -2,6 +2,7 @@
 line-length = 152
 
 [tool.isort]
+py_version = 311
 profile = "black"
 line_length = 152
 
@@ -15,4 +16,5 @@ max-line-length = 152
 disable = ["E0401"]
 
 [tool.ruff]
+target-version = "py311"
 line-length = 152

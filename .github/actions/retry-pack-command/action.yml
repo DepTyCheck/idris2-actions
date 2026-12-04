@@ -29,6 +29,7 @@ runs:
         # Add another quoted substring here to retry a similar access failure with the same pause and cap.
         signatures=(
           'Command: "git" "ls-remote"'
+          'Command: "git" "fetch"'
         )
         attempt=0
         while true; do
@@ -50,6 +51,6 @@ runs:
             exit "$status"
           fi
           attempt=$((attempt + 1))
-          echo "::warning::${COMMAND} failed with git ls-remote (retry ${attempt} of 3); waiting ${pause}s"
+          echo "::warning::${COMMAND} failed with ${signature} (retry ${attempt} of 3); waiting ${pause}s"
           sleep "$pause"
         done

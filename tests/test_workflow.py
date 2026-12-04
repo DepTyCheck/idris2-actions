@@ -30,6 +30,18 @@ def step(job, name):
 class WorkflowTests(unittest.TestCase):
     """Exercise workflow scripts and artifact restoration in temporary directories."""
 
+    def test_golden_summary_workflow_inputs(self):
+        action = step("test", "Test ${{ needs.build.outputs.package }}")
+        self.assertEqual(action["uses"], "$/.github/actions/pack-test-golden-summary")
+        self.assertEqual(
+            action["with"],
+            {
+                "package": "${{ needs.build.outputs.package }}",
+                "working-directory": "${{ needs.build.outputs.project_dir }}",
+                "test-root": "${{ inputs.test_root }}",
+            },
+        )
+
     def setUp(self):
         # TestCase owns cleanup; the directory must outlive setUp.
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()  # pylint: disable=consider-using-with
@@ -905,6 +917,21 @@ fi
 """)
         self.run_script(script)
         self.assertEqual(sleeps.read_text(encoding="utf-8").strip(), "30")
+
+    def test_switch_collection_retries_git_fetch(self):
+        switch = step("build", "Switch collection")
+        self.env.update(COMMAND=switch["with"]["command"], EFFECTIVE_COLLECTION="HEAD", WORKING_DIRECTORY=str(self.project))
+        log, sleeps = self.pack_attempts("""
+echo "$*" >> "$PACK_LOG"
+if [ "$(wc -l < "$PACK_LOG")" -eq 1 ]; then
+  echo 'Command: "git" "fetch" "origin"' >&2
+  exit 1
+fi
+""")
+        result = self.run_script(self.retry_script())
+        self.assertEqual(log.read_text(encoding="utf-8").splitlines(), ["switch HEAD", "switch HEAD"])
+        self.assertEqual(sleeps.read_text(encoding="utf-8").strip(), "30")
+        self.assertIn('Command: "git" "fetch"', self.warnings_of(result)[0])
 
     def test_relative_project_dir_is_applied_once(self):
         action = yaml.safe_load((ROOT / ".github/actions/retry-pack-command/action.yml").read_text(encoding="utf-8"))

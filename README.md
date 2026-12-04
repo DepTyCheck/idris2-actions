@@ -105,6 +105,9 @@ jobs:
       # Optional. Default: true. Run `pack test` after building. Set false to only build and cache.
       # run_tests: true
 
+      # Optional. Checkout-relative directory for golden cases. Defaults to the local package’s test IPKG directory from pack.toml, falling back to tests under the project directory.
+      # test_root: subproject/test/golden
+
       # Optional. Default: "". Space-separated pack libraries to `pack install` before `pack build`.
       # pack_deps: ""
 
@@ -250,6 +253,24 @@ jobs:
           state: ${{ needs.build-pack-state.outputs.state }}
 
       - run: pack run my-package
+```
+
+## Golden test summaries
+
+Print outputs of failed golden tests to GITHUB_STEP_SUMMMARY.
+The action looks up `[custom.all.<package>]` in the nearest applicable `pack.toml`.
+For a local package it combines `path` with the directory containing the `test` IPKG.
+For example, `path = "examples/foo"` and `test = "golden/tests.ipkg"` give the case root `examples/foo/golden/`.
+If inference is unavailable, the default is `tests/` under the working directory.
+Set `test-root` to override either default.
+
+```yaml
+- uses: DepTyCheck/idris2-actions/.github/actions/pack-test-golden-summary@REVISION
+  with:
+    package: my-package
+    working-directory: subproject # optional, defaults to .
+    test-root: fixtures/golden # optional override, relative to the checkout
+    test-filter: simple-lists # optional, passed as one argument
 ```
 
 ## Development
