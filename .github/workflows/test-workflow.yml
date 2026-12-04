@@ -295,40 +295,21 @@ jobs:
 
   test-pack-directory-overrides:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        directory_mode: [pack, xdg]
     steps:
       - name: Create build and pack state in custom directories
-        env:
-          MODE: ${{ matrix.directory_mode }}
         run: |
           base="$GITHUB_WORKSPACE/pack fixture"
           user="$base/user"
           state="$base/state"
           cache="$base/cache"
-          if [ "$MODE" = xdg ]; then
-            user="$base/config/pack"
-            state="$base/state/pack"
-            cache="$base/cache/pack"
-            {
-              echo "XDG_CONFIG_HOME=$base/config"
-              echo "XDG_STATE_HOME=$base/state"
-              echo "XDG_CACHE_HOME=$base/cache"
-            } >> "$GITHUB_ENV"
-          else
-            {
-              echo "PACK_USER_DIR=$user"
-              echo "PACK_STATE_DIR=$state"
-              echo "PACK_CACHE_DIR=$cache"
-              # Explicit PACK paths must win over conflicting XDG paths.
-              echo "XDG_CONFIG_HOME=$base/unused-config"
-              echo "XDG_STATE_HOME=$base/unused-state"
-              echo "XDG_CACHE_HOME=$base/unused-cache"
-            } >> "$GITHUB_ENV"
-          fi
           {
+            echo "PACK_USER_DIR=$user"
+            echo "PACK_STATE_DIR=$state"
+            echo "PACK_CACHE_DIR=$cache"
+            # Explicit PACK paths must win over conflicting XDG paths.
+            echo "XDG_CONFIG_HOME=$base/unused-config"
+            echo "XDG_STATE_HOME=$base/unused-state"
+            echo "XDG_CACHE_HOME=$base/unused-cache"
             echo "PACK_BIN_DIR=$base/bin"
             echo "EXPECTED_USER=$user"
             echo "EXPECTED_STATE=$state"
@@ -345,13 +326,13 @@ jobs:
       - name: Upload custom pack directories and build
         uses: DepTyCheck/idris2-actions/.github/actions/upload-pack-state@master
         with:
-          state: directory-overrides-${{ matrix.directory_mode }}-${{ github.run_attempt }}
+          state: directory-overrides-pack-${{ github.run_attempt }}
           project_dir: fixture
           build_dir: out
 
       - name: Check directory resolution and remove the original files
         env:
-          STATE: directory-overrides-${{ matrix.directory_mode }}-${{ github.run_attempt }}
+          STATE: directory-overrides-pack-${{ github.run_attempt }}
         run: |
           test "$PACK_USER_DIR" = "$EXPECTED_USER"
           test "$PACK_STATE_DIR" = "$EXPECTED_STATE"
@@ -363,7 +344,7 @@ jobs:
       - name: Restore the custom build and state
         uses: DepTyCheck/idris2-actions/.github/actions/restore-pack-state@master
         with:
-          state: directory-overrides-${{ matrix.directory_mode }}-${{ github.run_attempt }}
+          state: directory-overrides-pack-${{ github.run_attempt }}
 
       - name: Check build, config, pack directories, and symlink survived restoration
         run: |
@@ -374,6 +355,63 @@ jobs:
           done
           test -L "$PACK_BIN_DIR/marker-link"
           test "$(cat "$PACK_BIN_DIR/marker-link")" = pack
+
+  upload-xdg-directory-overrides:
+    runs-on: ubuntu-latest
+    outputs:
+      state: ${{ steps.upload.outputs.state }}
+    steps:
+      - name: Create build and pack state under XDG directories
+        run: |
+          base="$GITHUB_WORKSPACE/pack fixture"
+          {
+            echo "XDG_CONFIG_HOME=$base/config"
+            echo "XDG_STATE_HOME=$base/state"
+            echo "XDG_CACHE_HOME=$base/cache"
+            echo "PACK_BIN_DIR=$base/bin"
+          } >> "$GITHUB_ENV"
+          mkdir -p fixture/out
+          echo build > fixture/out/marker
+          echo config > fixture/pack.toml
+          for dir in "$base/config/pack" "$base/state/pack" "$base/cache/pack" "$base/bin"; do
+            mkdir -p "$dir"
+            echo pack > "$dir/marker"
+          done
+          ln -s marker "$base/bin/marker-link"
+
+      - name: Upload XDG pack directories and build
+        id: upload
+        uses: DepTyCheck/idris2-actions/.github/actions/upload-pack-state@master
+        with:
+          state: directory-overrides-xdg-${{ github.run_attempt }}
+          project_dir: fixture
+          build_dir: out
+
+      - name: Check resolved XDG directories
+        run: |
+          test "$PACK_USER_DIR" = "$XDG_CONFIG_HOME/pack"
+          test "$PACK_STATE_DIR" = "$XDG_STATE_HOME/pack"
+          test "$PACK_CACHE_DIR" = "$XDG_CACHE_HOME/pack"
+
+  restore-xdg-directory-overrides:
+    needs: upload-xdg-directory-overrides
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore XDG pack directories and build
+        uses: DepTyCheck/idris2-actions/.github/actions/restore-pack-state@master
+        with:
+          state: ${{ needs.upload-xdg-directory-overrides.outputs.state }}
+
+      - name: Check restored build, config, pack directories, and symlink
+        run: |
+          base="$GITHUB_WORKSPACE/pack fixture"
+          test "$(cat fixture/out/marker)" = build
+          test "$(cat fixture/pack.toml)" = config
+          for dir in "$base/config/pack" "$base/state/pack" "$base/cache/pack" "$base/bin"; do
+            test "$(cat "$dir/marker")" = pack
+          done
+          test -L "$base/bin/marker-link"
+          test "$(cat "$base/bin/marker-link")" = pack
 
   build-custom-compiler-for-cache:
     uses: DepTyCheck/idris2-actions/.github/workflows/build-and-test.yml@master

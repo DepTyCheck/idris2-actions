@@ -8,3 +8,33 @@ test = "test/test.ipkg"
 type = "local"
 path = "test"
 ipkg = "test.ipkg"
+
+[custom.all.summary-plain-pass]
+type = "local"
+path = "test_projects/golden_summary/plain-pass"
+ipkg = "runner/summary-plain-pass.ipkg"
+test = "runner/summary-plain-pass.ipkg"
+
+[custom.all.summary-plain-fail]
+type = "local"
+path = "test_projects/golden_summary/plain-fail"
+ipkg = "runner/summary-plain-fail.ipkg"
+test = "runner/summary-plain-fail.ipkg"
+
+[custom.all.summary-golden-pass]
+type = "local"
+path = "test_projects/golden_summary/golden-pass"
+ipkg = "runner/summary-golden-pass.ipkg"
+test = "runner/summary-golden-pass.ipkg"
+
+[custom.all.summary-golden-inferred]
+type = "local"
+path = "test_projects/golden_summary/golden-inferred"
+ipkg = "runner/summary-golden-inferred.ipkg"
+test = "runner/summary-golden-inferred.ipkg"
+
+[custom.all.summary-golden-override]
+type = "local"
+path = "test_projects/golden_summary/golden-override"
+ipkg = "runner/summary-golden-override.ipkg"
+test = "runner/summary-golden-override.ipkg"

@@ -1,0 +1,4 @@
+package summary-plain-fail
+
+main = Main
+executable = summary-plain-fail

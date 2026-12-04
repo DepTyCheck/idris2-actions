@@ -1,0 +1,75 @@
+name: Test Pack golden summaries
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  summary:
+    name: Pack test / ${{ matrix.scenario }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: plain-pass
+            outcome: success
+          - scenario: golden-pass
+            outcome: success
+          - scenario: plain-fail
+            outcome: failure
+          - scenario: golden-inferred
+            outcome: failure
+          - scenario: golden-override
+            outcome: failure
+            test_root: test_projects/golden_summary/golden-override/fixtures
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Capture the action's step summary and real Pack output
+        shell: bash
+        run: |
+          echo "REAL_PACK=$(command -v pack)" >> "$GITHUB_ENV"
+          # Each step gets a separate summary. Keep a hard link on the same filesystem
+          # so the assertion step can read the action's file after GitHub uploads it.
+          capture=$(mktemp -d "$(dirname "$GITHUB_STEP_SUMMARY")/golden-summary.XXXXXXXX")
+          echo "SUMMARY_CAPTURE=$capture/summary" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/summary-bin"
+          cat > "$RUNNER_TEMP/summary-bin/pack" <<'SH'
+          #!/usr/bin/env bash
+          set -eo pipefail
+          if [[ $1 == test ]]; then
+            touch "$GITHUB_STEP_SUMMARY"
+            ln "$GITHUB_STEP_SUMMARY" "$SUMMARY_CAPTURE"
+            "$REAL_PACK" "$@" 2>&1 | tee "$RUNNER_TEMP/summary-pack.log"
+          else
+            exec "$REAL_PACK" "$@"
+          fi
+          SH
+          chmod +x "$RUNNER_TEMP/summary-bin/pack"
+          echo "$RUNNER_TEMP/summary-bin" >> "$GITHUB_PATH"
+
+      - name: Run package tests
+        id: test
+        continue-on-error: ${{ matrix.outcome == 'failure' }}
+        uses: DepTyCheck/idris2-actions/.github/actions/pack-test-golden-summary@master
+        with:
+          package: summary-${{ matrix.scenario }}
+          test-root: ${{ matrix.test_root || '' }}
+
+      - name: Verify outcome and summary
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          EXPECTED_OUTCOME: ${{ matrix.outcome }}
+          ACTUAL_OUTCOME: ${{ steps.test.outcome }}
+        run: python3 scripts/ci/check_golden_summary.py

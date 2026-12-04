@@ -1,0 +1,5 @@
+package summary-golden-pass
+
+main = Main
+executable = summary-golden-pass
+depends = golden-runner-helper

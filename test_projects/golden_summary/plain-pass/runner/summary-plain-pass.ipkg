@@ -1,0 +1,4 @@
+package summary-plain-pass
+
+main = Main
+executable = summary-plain-pass

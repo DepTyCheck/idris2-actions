@@ -1,0 +1,5 @@
+package summary-golden-override
+
+main = Main
+executable = summary-golden-override
+depends = golden-runner-helper

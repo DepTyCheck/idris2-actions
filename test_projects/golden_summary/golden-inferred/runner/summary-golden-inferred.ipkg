@@ -1,0 +1,5 @@
+package summary-golden-inferred
+
+main = Main
+executable = summary-golden-inferred
+depends = golden-runner-helper
