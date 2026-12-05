@@ -2,6 +2,12 @@ name: Pack test golden summary
 description: Run pack test and summarize failed golden cases with their actual output.
 
 inputs:
+  upload-failed-test-outputs-artifacts:
+    description: Upload observed outputs from failed golden cases.
+    default: "true"
+  producer:
+    description: Optional job or matrix label for conflict diagnostics.
+    default: ""
   package:
     description: Package passed to pack test.
     required: true
@@ -18,35 +24,23 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Prepare temporary scripts checkout
-      id: scripts
-      shell: bash
-      env:
-        ACTION_REPOSITORY: ${{ github.action_repository || github.repository }}
-        ACTION_REF: ${{ github.action_ref || github.sha }}
-      run: |
-        cd "$GITHUB_WORKSPACE"
-        path=$(mktemp -d .idris2-actions.XXXXXXXX)
-        echo "path=$path" >> "$GITHUB_OUTPUT"
-        echo "repository=$ACTION_REPOSITORY" >> "$GITHUB_OUTPUT"
-        echo "ref=$ACTION_REF" >> "$GITHUB_OUTPUT"
-
-    - name: Check out golden test scripts
-      uses: actions/checkout@v7
-      with:
-        repository: ${{ steps.scripts.outputs.repository }}
-        ref: ${{ steps.scripts.outputs.ref }}
-        path: ${{ steps.scripts.outputs.path }}
-        sparse-checkout: /scripts/pack-test-golden-summary/
-        sparse-checkout-cone-mode: false
-        persist-credentials: false
-
     - name: Run Pack and report golden failures
+      id: test
       shell: bash
       env:
-        SCRIPTS_CHECKOUT: ${{ steps.scripts.outputs.path }}
         PACKAGE: ${{ inputs.package }}
         TEST_FILTER: ${{ inputs.test-filter }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        UPLOAD_OUTPUTS: ${{ inputs.upload-failed-test-outputs-artifacts }}
+        PRODUCER: ${{ inputs.producer || github.job }}
         TEST_ROOT: ${{ inputs.test-root }}
-      run: bash "$GITHUB_WORKSPACE/$SCRIPTS_CHECKOUT/scripts/pack-test-golden-summary/run.sh"
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
+
+    - name: Upload failed golden outputs
+      if: ${{ !cancelled() && steps.test.outputs.payload != '' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: golden-outputs-${{ github.run_attempt }}-${{ steps.test.outputs.producer }}
+        path: ${{ steps.test.outputs.payload }}
+        if-no-files-found: error
+        compression-level: 0

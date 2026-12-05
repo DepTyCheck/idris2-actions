@@ -53,6 +53,10 @@ on:
         required: false
         type: string
         default: ""
+      upload_failed_test_outputs_artifacts:
+        description: Upload failed golden outputs and enable their combined download. Failure summaries are always written.
+        type: boolean
+        default: true
       upload_pack_state_artifacts:
         description: Tar the pack state and build dir after building and upload them as artifacts to restore pack state in other jobs.
         required: false
@@ -453,3 +457,13 @@ jobs:
           package: ${{ needs.build.outputs.package }}
           working-directory: ${{ needs.build.outputs.project_dir }}
           test-root: ${{ inputs.test_root }}
+          upload-failed-test-outputs-artifacts: ${{ inputs.upload_failed_test_outputs_artifacts }}
+          producer: ${{ needs.build.outputs.package }}-${{ matrix.collection }}
+
+  merge-failed-outputs:
+    name: Merge failed golden outputs
+    needs: test
+    if: ${{ !cancelled() && inputs.upload_failed_test_outputs_artifacts }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: $/.github/actions/merge-failed-outputs

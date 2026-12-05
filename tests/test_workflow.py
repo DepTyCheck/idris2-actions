@@ -39,8 +39,17 @@ class WorkflowTests(unittest.TestCase):
                 "package": "${{ needs.build.outputs.package }}",
                 "working-directory": "${{ needs.build.outputs.project_dir }}",
                 "test-root": "${{ inputs.test_root }}",
+                "upload-failed-test-outputs-artifacts": "${{ inputs.upload_failed_test_outputs_artifacts }}",
+                "producer": "${{ needs.build.outputs.package }}-${{ matrix.collection }}",
             },
         )
+
+    def test_merge_after_matrix(self):
+        inputs = WORKFLOW[True]["workflow_call"]["inputs"]
+        job = WORKFLOW["jobs"]["merge-failed-outputs"]
+        self.assertEqual(job["needs"], "test")
+        self.assertIs(inputs["upload_failed_test_outputs_artifacts"]["default"], True)
+        self.assertEqual(job["if"], "${{ !cancelled() && inputs.upload_failed_test_outputs_artifacts }}")
 
     def setUp(self):
         # TestCase owns cleanup; the directory must outlive setUp.
