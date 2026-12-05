@@ -23,7 +23,7 @@ def main():
     heading, body = summary.strip().split("\n\n", 1)
     assert heading == "## Pack test failed (exit 1)", heading
     if scenario == "plain-fail":
-        assert body.startswith("Log tail\n"), body
+        assert body.startswith("Pack output\n"), body
         assert "plain-fail executed" in body, body
         return
 

@@ -73,3 +73,35 @@ jobs:
           EXPECTED_OUTCOME: ${{ matrix.outcome }}
           ACTUAL_OUTCOME: ${{ steps.test.outcome }}
         run: python3 scripts/ci/check_golden_summary.py
+
+  verify-merged-outputs:
+    needs: summary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: DepTyCheck/idris2-actions/.github/actions/merge-failed-outputs@master
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: all-failed-outputs-as-expected.zip
+          path: download
+          skip-decompress: true
+
+      - name: Verify published ZIP paths and extracted contents
+        shell: python
+        run: |
+          import tempfile
+          import zipfile
+          from pathlib import Path
+
+          root = "test_projects/golden_summary"
+          expected = {
+              f"{root}/golden-inferred/runner/cases/first/expected": b"golden-inferred first actual\nshared line\n",
+              f"{root}/golden-inferred/runner/cases/second/expected": b"golden-inferred second actual\nshared line\n",
+              f"{root}/golden-override/fixtures/cases/first/expected": b"golden-override first actual\nshared line\n",
+          }
+          with zipfile.ZipFile("download/all-failed-outputs-as-expected.zip") as archive:
+              assert sorted(archive.namelist()) == sorted(expected), archive.namelist()
+              with tempfile.TemporaryDirectory() as checkout:
+                  archive.extractall(checkout)
+                  for name, contents in expected.items():
+                      assert (Path(checkout) / name).read_bytes() == contents, name
