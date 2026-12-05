@@ -185,6 +185,26 @@ jobs:
       ipkg_path: ${{ matrix.ipkg_path }}
       # These only build & test
 
+  # Verify that tests restore the GitHub cache when artifacts are disabled
+  # and that the workflow preserves an existing HEAD pin in pack.toml.
+  test-cache-only-head:
+    uses: DepTyCheck/idris2-actions/.github/workflows/build-and-test.yml@master
+    with:
+      ipkg_path: test_projects/test_cache_only_head/test_cache_only_head.ipkg
+      pack_collections: '["HEAD"]'
+      run_tests: true
+      upload_pack_state_artifacts: false
+      pre_build: |
+        git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code HEAD -- pack.toml
+        # Only the artifact would carry this edit into the test job.
+        echo '# build-only edit' >> pack.toml
+      pre_test: |
+        if [ ! -x build/exec/test_cache_only_head ]; then
+          echo "::error::Restored cache is missing the test_cache_only_head executable"
+          exit 1
+        fi
+        git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code HEAD -- pack.toml
+
   build-pinned-collection:
     uses: DepTyCheck/idris2-actions/.github/workflows/build-and-test.yml@master
     with:

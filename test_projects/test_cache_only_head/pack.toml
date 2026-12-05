@@ -1,0 +1,13 @@
+[idris2]
+commit = "latest:main"
+
+[custom.all.test_cache_only_head]
+type = "local"
+path = "."
+ipkg = "test_cache_only_head.ipkg"
+test = "test/test.ipkg"
+
+[custom.all.test_cache_only_head-test]
+type = "local"
+path = "test"
+ipkg = "test.ipkg"
