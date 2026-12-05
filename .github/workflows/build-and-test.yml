@@ -114,7 +114,8 @@ jobs:
       # SHA-256 of [idris2] url + commit from local pack.toml if it exists
       compiler_hash: ${{ steps.matrix.outputs.compiler_hash }}
     steps:
-      - name: Install git and TOML parser
+      - &install-build-tools
+        name: Install git and TOML parser
         run: apt-get update && apt-get install -y git yq
 
       - name: Checkout
@@ -211,8 +212,12 @@ jobs:
 
           upstream=""
           if [ "$custom_compiler" = true ] && jq -e 'index("HEAD") != null' <<< "$collections" > /dev/null; then
-            echo "error: HEAD cannot be combined with a custom compiler in pack.toml" >&2
-            exit 1
+            if ! tomlq -e '.idris2 | .commit == "latest:main" and
+              ((.url // "https://github.com/idris-lang/Idris2") | rtrimstr(".git") == "https://github.com/idris-lang/Idris2")' \
+              "$PROJECT_DIR/pack.toml" > /dev/null; then
+              echo "error: HEAD requires the upstream Idris2 compiler at latest:main" >&2
+              exit 1
+            fi
           fi
 
           if [ "$collections" != '[]' ]; then
@@ -284,6 +289,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ghcr.io/stefan-hoeck/idris2-pack:${{ inputs.container_tag }}
     outputs: # Pass the upstream values down to the test step
+      cache_paths: ${{ steps.cache-key.outputs.cache_paths }}
       package: ${{ needs.get-upstream-matrix.outputs.package }}
       build_n_test_matrix: ${{ needs.get-upstream-matrix.outputs.build_n_test_matrix }}
       project_dir: ${{ needs.get-upstream-matrix.outputs.project_dir }}
@@ -295,6 +301,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.get-upstream-matrix.outputs.build_n_test_matrix) }}
     steps:
+      - *install-build-tools
+
       - name: Checkout
         uses: actions/checkout@v6
         with:
@@ -327,7 +335,18 @@ jobs:
       - name: Pin bleeding-edge Idris2 commit
         if: matrix.collection == 'HEAD'
         working-directory: ${{ env.PROJECT_DIR }}
-        run: |
+        run: &pin-head |
+          if [ -f pack.toml ]; then
+            has_idris2=$(tomlq -r 'has("idris2")' pack.toml)
+            if [ "$has_idris2" = true ]; then
+              if ! tomlq -e '.idris2 | .commit == "latest:main" and
+                ((.url // "https://github.com/idris-lang/Idris2") | rtrimstr(".git") == "https://github.com/idris-lang/Idris2")' pack.toml > /dev/null; then
+                echo "error: existing [idris2] must point to upstream Idris2 at latest:main for HEAD" >&2
+                exit 1
+              fi
+              exit 0
+            fi
+          fi
           { echo; echo "[idris2]"; echo 'commit = "latest:main"'; } >> pack.toml
 
       - name: Switch to the bleeding edge compiler
@@ -421,13 +440,36 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.build.outputs.build_n_test_matrix) }}
     steps:
+      - *install-build-tools
+
       - name: Checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
       # jscpd:ignore-end
 
+      - name: Restore build from GitHub cache
+        id: test-cache
+        if: ${{ !inputs.upload_pack_state_artifacts }}
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ needs.build.outputs.cache_paths }}
+          key: ${{ matrix.state }}
+          fail-on-cache-miss: true
+
+      - name: Require an exact build cache hit
+        if: ${{ !inputs.upload_pack_state_artifacts && steps.test-cache.outputs.cache-hit != 'true' }}
+        run: |
+          echo "::error::Tests require the build cache for this collection."
+          exit 1
+
+      - name: Pin bleeding-edge Idris2 commit
+        if: ${{ !inputs.upload_pack_state_artifacts && matrix.collection == 'HEAD' }}
+        working-directory: ${{ needs.build.outputs.project_dir }}
+        run: *pin-head
+
       - name: Restore the cached build
+        if: ${{ inputs.upload_pack_state_artifacts }}
         id: restore
         continue-on-error: true
         uses: $/.github/actions/restore-pack-state
@@ -435,14 +477,14 @@ jobs:
           state: ${{ matrix.state }}
 
       - name: Require a pack state from Build
-        if: ${{ steps.restore.outcome != 'success' }}
+        if: ${{ inputs.upload_pack_state_artifacts && steps.restore.outcome != 'success' }}
         continue-on-error: ${{ contains(fromJSON(inputs.continue_on_error_collections), matrix.collection) }}
         run: |
           echo "::error::The Build job for this pack state failed, so tests were skipped."
           exit 1
 
       - name: Run pre-test script
-        if: ${{ inputs.pre_test != '' && steps.restore.outcome == 'success' }}
+        if: ${{ inputs.pre_test != '' && (!inputs.upload_pack_state_artifacts || steps.restore.outcome == 'success') }}
         continue-on-error: ${{ contains(fromJSON(inputs.continue_on_error_collections), matrix.collection) }}
         working-directory: ${{ needs.build.outputs.project_dir }}
         env:
@@ -450,7 +492,7 @@ jobs:
         run: bash -euo pipefail -c "$PRE_TEST"
 
       - name: Test ${{ needs.build.outputs.package }}
-        if: ${{ steps.restore.outcome == 'success' }}
+        if: ${{ !inputs.upload_pack_state_artifacts || steps.restore.outcome == 'success' }}
         continue-on-error: ${{ contains(fromJSON(inputs.continue_on_error_collections), matrix.collection) }}
         uses: $/.github/actions/pack-test-golden-summary
         with:

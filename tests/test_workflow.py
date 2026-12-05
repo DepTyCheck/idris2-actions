@@ -716,11 +716,29 @@ printf 'collection="%s"\n' "$2" > "$PACK_STATE_DIR/pack.toml"
         self.assertNotIn("pack ", pin["run"])
         self.assertIn('commit = "latest:main"', pin["run"])
         self.assertIn("[idris2]", pin["run"])
-        (self.project / "pack.toml").write_text(CUSTOM, encoding="utf-8")
+        self.run_script(pin["run"])
         self.run_script(pin["run"])
         pinned = (self.project / "pack.toml").read_text(encoding="utf-8")
         self.assertEqual(pinned.count('commit = "latest:main"'), 1)
         self.assertNotIn("pack.toml", self.retry_script())
+
+    def test_head_checks_existing_compiler(self):
+        pin = step("build", "Pin bleeding-edge Idris2 commit")["run"]
+        path = self.project / "pack.toml"
+        for config, compatible in (
+            ('idris2.commit = "latest:main"', True),
+            ('[idris2]\nurl = "https://github.com/idris-lang/Idris2.git"\ncommit = "latest:main"', True),
+            ('[idris2]\ncommit = "latest:other"', False),
+            ('[idris2]\nurl = "fork"\ncommit = "latest:main"', False),
+            ("[idris2]", False),
+        ):
+            with self.subTest(config=config):
+                path.write_text(config, encoding="utf-8")
+                if compatible:
+                    self.assertEqual(json.loads(self.matrix(config, '["HEAD"]')["collections"]), ["HEAD"])
+                result = self.run_script(pin, check=False)
+                self.assertEqual(result.returncode == 0, compatible)
+                self.assertEqual(path.read_text(encoding="utf-8"), config)
 
     # pylint: disable-next=too-many-locals,too-many-statements
     def test_artifact_round_trip(self):

@@ -18,6 +18,8 @@ It runs `pack build` and `pack test` against both the `latest` and `HEAD` pack c
 The build job uses the GitHub Actions cache to reuse a successful build across later workflow runs.
 A matching key restores the project build directory and pack state; a miss builds from scratch and saves a new entry.
 
+The GitHub Actions cache excludes the project’s `pack.toml` so each build runs `pre_build` against the configuration from checkout. The pack-state artifact includes the final `pack.toml`, so artifact-based tests see any edits made by `pre_build`. Cache-only tests start with the checked-out file and apply the workflow’s compiler setting for `HEAD`.
+
 The Actions cache key and the uploaded artifact name are the same string:
 
 ```text
@@ -52,7 +54,7 @@ commit = "..."
 
 A local `idris2.url` or `idris2.commit` override selects only `latest` by default.
 The workflow uses `pack_collections` as supplied.
-Including `HEAD` when the local `pack.toml` specifies a custom compiler is an error.
+An explicit `HEAD` collection accepts an existing `[idris2]` section only when it selects upstream Idris2 with `commit = "latest:main"`.
 If the local `pack.toml` pins a collection, requesting any other collection is also an error.
 
 A custom compiler appends `-$COMPILER_HASH` on that same string.
@@ -125,7 +127,8 @@ jobs:
       # pre_test: ""
 
       # Optional. Default: true. Upload pack-state artifacts after building
-      # so other jobs can restore them.
+      # so other jobs can restore them. When false, tests require an exact
+      # GitHub Actions cache hit for their collection.
       # upload_pack_state_artifacts: true
 ```
 

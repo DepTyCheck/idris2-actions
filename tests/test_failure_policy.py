@@ -51,13 +51,20 @@ class FailurePolicyTests(unittest.TestCase):
     def test_tests_require_successful_restore(self):
         pre = step("test", "Run pre-test script")
         test = step("test", "Test ${{ needs.build.outputs.package }}")
-        self.assertEqual(pre["if"], "${{ inputs.pre_test != '' && steps.restore.outcome == 'success' }}")
-        self.assertEqual(test["if"], "${{ steps.restore.outcome == 'success' }}")
+        self.assertEqual(pre["if"], "${{ inputs.pre_test != '' && (!inputs.upload_pack_state_artifacts || steps.restore.outcome == 'success') }}")
+        self.assertEqual(test["if"], "${{ !inputs.upload_pack_state_artifacts || steps.restore.outcome == 'success' }}")
         restore = step("test", "Restore the cached build")
         self.assertEqual(restore["with"], {"state": "${{ matrix.state }}"})
         self.assertEqual(restore["id"], "restore")
+        self.assertEqual(restore["if"], "${{ inputs.upload_pack_state_artifacts }}")
+        cache = step("test", "Restore build from GitHub cache")
+        self.assertEqual(cache["if"], "${{ !inputs.upload_pack_state_artifacts }}")
+        self.assertEqual(cache["with"]["key"], step("build", "Save build cache")["with"]["key"])
+        self.assertEqual(cache["with"]["path"], "${{ needs.build.outputs.cache_paths }}")
+        self.assertEqual(WORKFLOW["jobs"]["build"]["outputs"]["cache_paths"], step("build", "Save build cache")["with"]["path"])
+        self.assertIs(cache["with"]["fail-on-cache-miss"], True)
         require = step("test", "Require a pack state from Build")
-        self.assertEqual(require["if"], "${{ steps.restore.outcome != 'success' }}")
+        self.assertEqual(require["if"], "${{ inputs.upload_pack_state_artifacts && steps.restore.outcome != 'success' }}")
         self.assertIn("exit 1", require["run"])
         allowed = {
             "Run pre-build script",
