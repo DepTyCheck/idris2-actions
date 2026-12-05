@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -eu
-script_dir=$(cd "$(dirname "$0")" && pwd)
 cd "$GITHUB_WORKSPACE/$WORKING_DIRECTORY"
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
@@ -15,5 +14,5 @@ status=${PIPESTATUS[0]}
 if ((status == 0)); then
 	exit 0
 fi
-python3 "$script_dir/report.py" "$log" "$status" || echo "::warning::Could not write golden test summary"
+python3 "$GITHUB_ACTION_PATH/report.py" "$log" "$status" || echo "::warning::Could not write golden test summary"
 exit "$status"

@@ -2,8 +2,12 @@
 
 import os
 import re
+import shutil
 import sys
+import tempfile
 import tomllib
+import uuid
+import zipfile
 from collections import deque
 from html import escape
 from pathlib import Path
@@ -90,14 +94,53 @@ def literal(text, budget):
     return prefix.encode() + TRUNCATED.encode()
 
 
+def checked_output(output, root, workspace):
+    """Resolve a regular output file within the checkout and case root."""
+    root = root.resolve()
+    target = output.resolve()
+    if (root != workspace and workspace not in root.parents) or root not in target.parents or not target.is_file():
+        raise ValueError(f"Unavailable output: {output}")
+    return target
+
+
+def collect_outputs(cases, root, workspace):
+    """Package observed bytes independently of the summary's display budget."""
+    files = {}
+    for case in cases:
+        output = root / case / "output"
+        try:
+            if Path(case).is_absolute() or ".." in output.parts:
+                raise ValueError(f"Invalid case: {case}")
+            name = output.relative_to(workspace).with_name("expected")
+            files[name] = checked_output(output, root, workspace)
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"Skipping {output}: {error}", file=sys.stderr)
+    if not files:
+        return
+    directory = Path(tempfile.mkdtemp(prefix="golden-", dir=os.environ["RUNNER_TEMP"]))
+    payload = directory / "outputs.zip"
+    with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, source in files.items():
+            try:
+                stream = source.open("rb")
+            except OSError as error:
+                print(f"Skipping {source}: {error}", file=sys.stderr)
+                continue
+            with stream, archive.open(name.as_posix(), "w", force_zip64=True) as target:
+                shutil.copyfileobj(stream, target)
+        if not archive.namelist():
+            return
+    label = re.sub(r"[^a-zA-Z0-9._-]", "-", os.environ.get("PRODUCER", "test"))[:100]
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
+        print(f"payload={payload}", file=stream)
+        print(f"producer={label}-{uuid.uuid4().hex}", file=stream)
+
+
 def case_output(output, root, workspace, budget):
     """Read only regular output files inside the configured checkout and case root."""
     unavailable = b"Output file unavailable."
     try:
-        root = root.resolve()
-        target = output.resolve()
-        if (root != workspace and workspace not in root.parents) or root not in target.parents or not target.is_file():
-            return unavailable
+        target = checked_output(output, root, workspace)
         with target.open("rb") as stream:
             data = stream.read(budget + 1)
         return data.decode("utf-8", errors="replace").encode()
@@ -151,11 +194,24 @@ def write_cases(summary, budget, cases, root, workspace):
         summary.write(f"Summary truncated. {len(cases) - len(entries)} more failed cases.\n".encode())
 
 
+def write_pack_output(summary, log, budget):
+    """Write the full Pack diagnostic within the remaining summary budget."""
+    prefix = b"Pack output\n\n<pre>"
+    suffix = b"</pre>\n"
+    room = budget - len(prefix) - len(suffix)
+    summary.write(prefix + literal(pack_output(log, room), room) + suffix)
+
+
 def main():
     """Append a failure report within the step's remaining summary budget."""
     log, status = sys.argv[1:]
     cases, expected, tail = parse_log(Path(log))
     workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+    if cases and os.environ.get("UPLOAD_OUTPUTS") == "true":
+        try:
+            collect_outputs(cases, golden_root(workspace), workspace)
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"::warning::Could not collect failed golden outputs: {error}", file=sys.stderr)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("ab") as summary:
         heading = f"\n## Pack test failed (exit {status})\n\n".encode()
         budget = LIMIT - summary.tell() - len(heading)
@@ -167,10 +223,7 @@ def main():
             summary.write(note)
             budget -= len(note)
         if not expected:
-            prefix = b"Pack output\n\n<pre>"
-            suffix = b"</pre>\n"
-            room = budget - len(prefix) - len(suffix)
-            summary.write(prefix + literal(pack_output(Path(log), room), room) + suffix)
+            write_pack_output(summary, Path(log), budget)
         elif len(cases) < expected:
             tail_budget = min(8192, budget // 2) if cases else budget
             diagnostic = b"Log tail\n\n<pre>" + literal(tail, max(len(TRUNCATED), tail_budget - 32)) + b"</pre>\n"

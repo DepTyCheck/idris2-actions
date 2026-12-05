@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import yaml
@@ -44,17 +45,8 @@ class GoldenSummaryTests(unittest.TestCase):
             TEST_ROOT="",
             TEST_FILTER="",
         )
-        prepare, checkout, run = yaml.safe_load((ACTION / "action.yml").read_text())["runs"]["steps"]
-        outputs = self.root / "step-outputs"
-        env.update(GITHUB_OUTPUT=str(outputs), ACTION_REF="v1", ACTION_REPOSITORY="DepTyCheck/idris2-actions")
-        subprocess.run(["bash", "-ec", prepare["run"]], cwd=self.root, env=env, check=True)
-        values = dict(line.split("=", 1) for line in outputs.read_text().splitlines())
-        self.assertEqual(values["ref"], "v1")
-        self.assertEqual(values["repository"], "DepTyCheck/idris2-actions")
-        self.assertEqual(checkout["uses"], "actions/checkout@v7")
-        env["SCRIPTS_CHECKOUT"] = values["path"]
-        scripts = checkout["with"]["sparse-checkout"].strip("/")
-        shutil.copytree(ROOT / scripts, self.root / values["path"] / scripts)
+        run, _ = yaml.safe_load((ACTION / "action.yml").read_text())["runs"]["steps"]
+        env.update(GITHUB_ACTION_PATH=str(ACTION), GITHUB_OUTPUT=str(self.root / "step-outputs"))
         script = run["run"]
         result = subprocess.run(
             ["bash", "-eo", "pipefail", "-c", script], cwd=self.root, env={**env, **inputs}, capture_output=True, text=True, check=False
@@ -152,6 +144,34 @@ class GoldenSummaryTests(unittest.TestCase):
         report = self.invoke("0/2 tests successful\nFailing tests:\nbig\nmissing\n", 1)
         self.assertIn("END\n```", report[-400:])
         self.assertNotIn("truncated", report[-400:])
+
+    def test_disabled_upload_still_reports(self):
+        case = self.root / "nested/tests/simple"
+        case.mkdir(parents=True)
+        (case / "output").write_bytes(b"observed")
+        report = self.invoke("0/1 tests successful\nFailing tests:\nsimple\n", 1, UPLOAD_OUTPUTS="false", RUNNER_TEMP=str(self.root))
+        self.assertIn("observed", report)
+        self.assertFalse(list(self.root.glob("golden-*")))
+
+    def test_plain_failure_skips_upload(self):
+        report = self.invoke("ordinary failure", 1, UPLOAD_OUTPUTS="true", RUNNER_TEMP=str(self.root))
+        self.assertIn("ordinary failure", report)
+        self.assertFalse(list(self.root.glob("golden-*")))
+
+    def test_collect_raw_outputs_with_full_summary(self):
+        suite = self.root / "nested/tests"
+        data = {"large": b"\xff" * 1100000, ".empty": b""}
+        for name, contents in data.items():
+            case = suite / name
+            case.mkdir(parents=True)
+            (case / "output").write_bytes(contents)
+        self.summary.write_bytes(b"x" * 1048576)
+        self.invoke("0/3 tests successful\nFailing tests:\nlarge\n.empty\nmissing\n", 7, UPLOAD_OUTPUTS="true", RUNNER_TEMP=str(self.root))
+        (payload,) = self.root.glob("golden-*/outputs.zip")
+        with zipfile.ZipFile(payload) as archive:
+            self.assertEqual(
+                {name: archive.read(name) for name in archive.namelist()}, {f"nested/tests/{case}/expected": value for case, value in data.items()}
+            )
 
     def test_large_output(self):
         directory = self.root / "nested/tests/large"

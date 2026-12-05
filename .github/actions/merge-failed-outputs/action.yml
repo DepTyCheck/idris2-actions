@@ -1,0 +1,41 @@
+name: Merge failed golden outputs
+description: Publish checkout-relative expected files from failed golden tests in this workflow attempt.
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare artifact directory
+      id: staging
+      shell: bash
+      run: |
+        temp=$(mktemp -d "$RUNNER_TEMP/golden-merge.XXXXXXXX")
+        mkdir "$temp/inputs"
+        echo "temp=$temp" >> "$GITHUB_OUTPUT"
+
+    - name: Download failed golden outputs
+      uses: actions/download-artifact@v7
+      with:
+        pattern: golden-outputs-${{ github.run_attempt }}-*
+        path: ${{ steps.staging.outputs.temp }}/inputs
+
+    - name: Combine expected files
+      id: merge
+      shell: bash
+      env:
+        TEMP_DIR: ${{ steps.staging.outputs.temp }}
+      run: |
+        archive="$TEMP_DIR/all-failed-outputs-as-expected.zip"
+        python3 "$GITHUB_ACTION_PATH/merge.py" "$TEMP_DIR/inputs" "$archive"
+        if [[ -f "$archive" ]]; then
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Upload combined expected files
+      if: ${{ steps.merge.outputs.archive != '' }}
+      uses: actions/upload-artifact@v7
+      with:
+        path: ${{ steps.merge.outputs.archive }}
+        name: all-failed-outputs-as-expected.zip
+        archive: false
+        overwrite: true
+        if-no-files-found: error

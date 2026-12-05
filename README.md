@@ -108,6 +108,10 @@ jobs:
       # Optional. Checkout-relative directory for golden cases. Defaults to the local package’s test IPKG directory from pack.toml, falling back to tests under the project directory.
       # test_root: subproject/test/golden
 
+      # Optional. Default: true. Upload failed golden test outputs and merge them into one ZIP.
+      # Set to false to skip uploads and merging. Failure summaries are still written.
+      # upload_failed_test_outputs_artifacts: true
+
       # Optional. Default: "". Space-separated pack libraries to `pack install` before `pack build`.
       # pack_deps: ""
 
@@ -257,7 +261,7 @@ jobs:
 
 ## Golden test summaries
 
-Print outputs of failed golden tests to GITHUB_STEP_SUMMMARY.
+The test step writes failed golden cases to `GITHUB_STEP_SUMMARY`.
 The action looks up `[custom.all.<package>]` in the nearest applicable `pack.toml`.
 For a local package it combines `path` with the directory containing the `test` IPKG.
 For example, `path = "examples/foo"` and `test = "golden/tests.ipkg"` give the case root `examples/foo/golden/`.
@@ -271,6 +275,19 @@ Set `test-root` to override either default.
     working-directory: subproject # optional, defaults to .
     test-root: fixtures/golden # optional override, relative to the checkout
     test-filter: simple-lists # optional, passed as one argument
+```
+
+### Download proposed expected files
+
+The ZIP contains the actual output of each failed golden test at its corresponding `expected` path.
+Download `all-failed-outputs-as-expected.zip` from the workflow run, extract it at the repository root, and review the changes.
+
+```yaml
+  merge:
+    needs: [test-library, test-examples]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: DepTyCheck/idris2-actions/.github/actions/merge-failed-outputs@REVISION
 ```
 
 ## Development
