@@ -116,7 +116,12 @@ jobs:
     steps:
       - &install-build-tools
         name: Install git and TOML parser
-        run: apt-get update && apt-get install -y git yq
+        uses: nick-fields/retry@v4
+        with:
+          max_attempts: 3
+          retry_wait_seconds: 15
+          timeout_minutes: 10
+          command: apt-get update && apt-get install -y git yq
 
       - name: Checkout
         uses: actions/checkout@v6

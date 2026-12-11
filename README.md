@@ -264,15 +264,16 @@ jobs:
 
 ## Golden test summaries
 
-The test step writes failed golden cases to `GITHUB_STEP_SUMMARY`.
+Use `pack-test-golden-summary` to see failed test outputs in the GitHub Actions job summary.
+It runs `pack test` and prints the output of each failed golden case to `GITHUB_STEP_SUMMARY`.
+For non-golden tests, it prints the full output of the failed `pack test` command.
+
 The action looks up `[custom.all.<package>]` in the nearest applicable `pack.toml`.
 For a local package it combines `path` with the directory containing the `test` IPKG.
 For example, `path = "examples/foo"` and `test = "golden/tests.ipkg"` give the case root `examples/foo/golden/`.
-If inference is unavailable, the default is `tests/` under the working directory.
-Set `test-root` to override either default.
 
 ```yaml
-- uses: DepTyCheck/idris2-actions/.github/actions/pack-test-golden-summary@REVISION
+- uses: DepTyCheck/idris2-actions/.github/actions/pack-test-golden-summary@v1
   with:
     package: my-package
     working-directory: subproject # optional, defaults to .
@@ -280,17 +281,17 @@ Set `test-root` to override either default.
     test-filter: simple-lists # optional, passed as one argument
 ```
 
-### Download proposed expected files
+### Download golden outputs as expected files
 
+To combine outputs from multiple test jobs, add a merge job.
 The ZIP contains the actual output of each failed golden test at its corresponding `expected` path.
-Download `all-failed-outputs-as-expected.zip` from the workflow run, extract it at the repository root, and review the changes.
 
 ```yaml
   merge:
     needs: [test-library, test-examples]
     runs-on: ubuntu-latest
     steps:
-      - uses: DepTyCheck/idris2-actions/.github/actions/merge-failed-outputs@REVISION
+      - uses: DepTyCheck/idris2-actions/.github/actions/merge-failed-outputs@v1
 ```
 
 ## Development
