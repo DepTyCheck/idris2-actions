@@ -24,6 +24,12 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Set up Python for golden summaries
+      uses: actions/setup-python@v7
+      with:
+        # This action requires tomllib, which is included in python 3.13
+        python-version: "3.13"
+
     - name: Run Pack and report golden failures
       id: test
       shell: bash

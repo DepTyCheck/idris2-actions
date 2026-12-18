@@ -12,6 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = ROOT / ".github/actions/pack-test-golden-summary"
+STEPS = yaml.safe_load((ACTION / "action.yml").read_text())["runs"]["steps"]
 
 
 class GoldenSummaryTests(unittest.TestCase):
@@ -45,7 +46,7 @@ class GoldenSummaryTests(unittest.TestCase):
             TEST_ROOT="",
             TEST_FILTER="",
         )
-        run, _ = yaml.safe_load((ACTION / "action.yml").read_text())["runs"]["steps"]
+        run = next(step for step in STEPS if step.get("id") == "test")
         env.update(GITHUB_ACTION_PATH=str(ACTION), GITHUB_OUTPUT=str(self.root / "step-outputs"))
         script = run["run"]
         result = subprocess.run(
@@ -54,6 +55,13 @@ class GoldenSummaryTests(unittest.TestCase):
         self.assertEqual(result.returncode, rc, result.stderr)
         self.assertIn(log, result.stdout)
         return self.summary.read_text()
+
+    def test_python_setup_before_pack(self):
+        setup, run = STEPS[:2]
+        self.assertEqual(setup["uses"], "actions/setup-python@v7")
+        self.assertEqual(setup["with"]["python-version"], "3.13")
+        self.assertNotIn("if", setup)
+        self.assertEqual(run["id"], "test")
 
     def test_pack_toml_test_ipkg(self):
         (self.root / "pack.toml").write_text(
