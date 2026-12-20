@@ -31,7 +31,7 @@ pack-state-v3-$CONTAINER_TAG-$OS-$CHEZ-$HASH-$COLLECTION-$effective_collection-$
 | Segment              | Example                        | Meaning                                                                                                       |
 | -------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | prefix               | `pack-state-v3`                | Cache namespace so older entries cannot match                                                                 |
-| container tag        | `latest`                       | `container_tag` input (default `latest`), the `ghcr.io/stefan-hoeck/idris2-pack` image tag                    |
+| container tag        | `latest`                       | `container_tag` input (default `latest`), the `ghcr.io/idris-community/idris2-pack` image tag                 |
 | OS                   | `ubuntu-24.04`                 | `ID-VERSION_ID` from the image's `/etc/os-release`                                                            |
 | Chez                 | `10.0.0`                       | Version number from `chezscheme --version` in that image                                                      |
 | source hash          | `6434353b1c9684f0`             | First 16 hex chars of a hash of the `.ipkg`, `src/`, and `pack.toml`                                          |
@@ -92,7 +92,7 @@ jobs:
       # By default the workflow expects a single .ipkg in the repo root.
       # ipkg_path: ""
 
-      # Optional. Default: latest. Tag for the ghcr.io/stefan-hoeck/idris2-pack container.
+      # Optional. Default: latest. Tag for the ghcr.io/idris-community/idris2-pack container.
       # container_tag: latest
 
       # Optional. Default: []. JSON array of pack collections to build.
@@ -158,7 +158,7 @@ jobs:
   run-cached:
     needs: build-for-cache
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     strategy:
       fail-fast: false
       matrix:
@@ -194,7 +194,7 @@ jobs:
   run:
     needs: build
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     steps:
       - uses: actions/checkout@v6
         with:
@@ -226,7 +226,7 @@ and expose its `state` output on the job. A later job can pass that single value
 jobs:
   build-pack-state:
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     # 1. Expose the output
     outputs:
       state: ${{ steps.upload-pack-state.outputs.state }}
@@ -248,7 +248,7 @@ jobs:
     # 3. Declare build job as dependency
     needs: build-pack-state
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     steps:
       - uses: actions/checkout@v6
         with:

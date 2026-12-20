@@ -9,7 +9,7 @@ on:
         type: string
         default: ""
       container_tag:
-        description: Tag for the ghcr.io/stefan-hoeck/idris2-pack container.
+        description: Tag for the ghcr.io/idris-community/idris2-pack container.
         required: false
         type: string
         default: latest
@@ -97,7 +97,7 @@ jobs:
   get-upstream-matrix:
     name: Prepare pack states
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:${{ inputs.container_tag }}
+    container: ghcr.io/idris-community/idris2-pack:${{ inputs.container_tag }}
     outputs:
       collections: ${{ steps.matrix.outputs.collections }}
       pack_states: ${{ steps.names.outputs.pack_states }}
@@ -292,7 +292,7 @@ jobs:
     name: Build ${{ needs.get-upstream-matrix.outputs.package }} (${{ matrix.collection }})
     needs: get-upstream-matrix
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:${{ inputs.container_tag }}
+    container: ghcr.io/idris-community/idris2-pack:${{ inputs.container_tag }}
     outputs: # Pass the upstream values down to the test step
       cache_paths: ${{ steps.cache-key.outputs.cache_paths }}
       package: ${{ needs.get-upstream-matrix.outputs.package }}
@@ -438,7 +438,7 @@ jobs:
     needs: build
     if: ${{ !cancelled() && inputs.run_tests }}
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:${{ inputs.container_tag }}
+    container: ghcr.io/idris-community/idris2-pack:${{ inputs.container_tag }}
     # jscpd:ignore-start
     strategy:
       fail-fast: false
