@@ -6,6 +6,11 @@ A reusable GitHub Actions workflow that builds and tests any
 It runs `pack build` and `pack test` against both the `latest` and `HEAD` pack collections
 (the `HEAD` run is skipped automatically when it matches the compiler version from the `latest` collection).
 
+The workflow resolves `latest` to the newest `nightly-YYMMDD` tag in
+[idris2-pack-db](https://github.com/idris-community/idris2-pack-db/tags).
+It reads `latest.toml` and `HEAD.toml` from that tag and uses the same tag for the build.
+An explicit nightly pin selects `latest.toml` from the requested tag.
+
 ## Real examples
 
 - Trivial usage: [buzden/idris2-summary-stat](https://github.com/buzden/idris2-summary-stat)

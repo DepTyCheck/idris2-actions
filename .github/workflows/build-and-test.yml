@@ -100,6 +100,7 @@ jobs:
     container: ghcr.io/idris-community/idris2-pack:${{ inputs.container_tag }}
     outputs:
       collections: ${{ steps.matrix.outputs.collections }}
+      latest_tag: ${{ steps.effective.outputs.latest_tag }}
       pack_states: ${{ steps.names.outputs.pack_states }}
       pack_state: ${{ steps.names.outputs.pack_state }}
       # Each row is collection, effective_collection, and state.
@@ -115,13 +116,13 @@ jobs:
       compiler_hash: ${{ steps.matrix.outputs.compiler_hash }}
     steps:
       - &install-build-tools
-        name: Install git and TOML parser
+        name: Install git, Python and TOML parser
         uses: nick-fields/retry@v4
         with:
           max_attempts: 3
           retry_wait_seconds: 15
           timeout_minutes: 10
-          command: apt-get update && apt-get install -y git yq
+          command: apt-get update && apt-get install -y git python3 yq
 
       - name: Checkout
         uses: actions/checkout@v6
@@ -250,10 +251,6 @@ jobs:
       - name: Resolve pack directories
         uses: $/.github/actions/resolve-pack-directories
 
-      - name: Update pack database
-        working-directory: ${{ steps.inspect.outputs.project_dir }}
-        run: pack update-db
-
       - name: Resolve build collections
         id: effective
         uses: $/.github/actions/effective-pack-collection
@@ -316,10 +313,6 @@ jobs:
       - name: Resolve pack directories
         uses: $/.github/actions/resolve-pack-directories
 
-      - name: Update pack database
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: pack update-db
-
       - name: Compute cache key with pack state
         id: cache-key
         working-directory: ${{ env.PROJECT_DIR }}
@@ -336,6 +329,12 @@ jobs:
         with:
           path: ${{ steps.cache-key.outputs.cache_paths }}
           key: ${{ matrix.state }}
+
+      - name: Load selected pack collection
+        uses: $/.github/actions/effective-pack-collection
+        with:
+          effective_collection: ${{ matrix.effective_collection }}
+          latest_tag: ${{ needs.get-upstream-matrix.outputs.latest_tag }}
 
       - name: Pin bleeding-edge Idris2 commit
         if: matrix.collection == 'HEAD'

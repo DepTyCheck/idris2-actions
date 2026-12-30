@@ -82,7 +82,29 @@ class WorkflowTests(unittest.TestCase):
             PATH=f"{self.tools}:{os.environ['PATH']}",
         )
         self.stub("idris2", 'echo "Idris 2, version 0.8.0-111111111"')
-        self.stub("git", 'echo "222222222abcdef refs/heads/main"')
+        self.env["GITHUB_ACTION_PATH"] = str(ROOT / ".github/actions/effective-pack-collection")
+        self.stub(
+            "git",
+            """
+case "$1" in
+  ls-remote)
+    if [ "$2" = --tags ]; then
+      echo "123 refs/tags/nightly-260102"
+      echo "456 refs/tags/nightly-260101"
+      echo "789 refs/tags/nightly-invalid"
+    else
+      echo "222222222abcdef refs/heads/main"
+    fi ;;
+  clone)
+    test "$5" = --branch
+    test "$7" = https://github.com/idris-community/idris2-pack-db
+    mkdir "$8"
+    echo "$6 ${DB_CONTENT:-latest}" > "$8/latest.toml"
+    echo "$6 HEAD" > "$8/HEAD.toml" ;;
+  *) exit 99 ;;
+esac
+""",
+        )
         self.stub("pack", 'echo "unexpected pack command" >&2; exit 99')
         # macOS lacks sha256sum; the workflow itself runs on Linux.
         # GNU prefixes '\' when a filename contains a backslash or newline.
@@ -437,12 +459,7 @@ commit = "unrelated"
         self.env.update(self.values("GITHUB_ENV"))
         db = Path(self.env["PACK_STATE_DIR"]) / "db"
         db.mkdir(parents=True, exist_ok=True)
-        for collection in (
-            "HEAD",
-            "nightly-260101",
-            "nightly-260102",
-            *extra_collections,
-        ):
+        for collection in extra_collections:
             path = db / f"{collection}.toml"
             if not path.exists():
                 path.write_text('[idris2]\ncommit="database-compiler"\n', encoding="utf-8")
@@ -526,7 +543,7 @@ commit = "unrelated"
     def resolve_collections(self, collections):
         """Run batch resolution and retain its output for naming."""
         action = yaml.safe_load((ROOT / ".github/actions/effective-pack-collection/action.yml").read_text(encoding="utf-8"))
-        self.env["COLLECTIONS"] = collections
+        self.env.update(COLLECTIONS=collections, EFFECTIVE_COLLECTION="", LATEST_TAG="")
         self.run_script(action["runs"]["steps"][0]["run"])
         result = self.values()["resolved_collections"]
         self.env["RESOLVED_COLLECTIONS"] = result
@@ -541,13 +558,37 @@ commit = "unrelated"
         self.assertEqual([r["effective_collection"] for r in rows], ["nightly-260102", "HEAD", "nightly-260101"])
         for row in rows:
             self.assertEqual(row["pack_collection_db"], str(db / (row["effective_collection"] + ".toml")))
+        self.assertEqual((db / "nightly-260102.toml").read_text().strip(), "nightly-260102 latest")
+        self.assertEqual((db / "nightly-260101.toml").read_text().strip(), "nightly-260101 latest")
+        self.assertEqual((db / "HEAD.toml").read_text().strip(), "nightly-260102 HEAD")
+        self.assertEqual(self.values()["latest_tag"], "nightly-260102")
         self.assertEqual(self.resolve_collections("[]"), [])
-        for path in db.glob("nightly-*.toml"):
-            path.unlink()
-        self.assertEqual(self.resolve_collections('["latest"]')[0]["effective_collection"], "HEAD")
         for name in ('quote"name', "back\\slash"):
             (db / f"{name}.toml").touch()
             self.assertEqual(self.resolve_collections(json.dumps([name]))[0]["collection"], name)
+
+    def test_collection_jobs_install_python(self):
+        for job in ("get-upstream-matrix", "build"):
+            steps = WORKFLOW["jobs"][job]["steps"]
+            install = step(job, "Install git, Python and TOML parser")
+            resolve = next(s for s in steps if s.get("uses") == "$/.github/actions/effective-pack-collection")
+            self.assertLess(steps.index(install), steps.index(resolve))
+            self.assertIn("python3", install["with"]["command"].split())
+
+    def test_build_loads_selected_tag_without_resolving_or_hashing(self):
+        self.resolve_directories()
+        action = yaml.safe_load((Path(self.env["GITHUB_ACTION_PATH"]) / "action.yml").read_text(encoding="utf-8"))
+        self.env.update(EFFECTIVE_COLLECTION="HEAD", LATEST_TAG="nightly-260101")
+        self.run_script(action["runs"]["steps"][0]["run"])
+        db = Path(self.env["PACK_STATE_DIR"]) / "db"
+        self.assertEqual((db / "HEAD.toml").read_text().strip(), "nightly-260101 HEAD")
+        self.assertFalse(Path(self.env["GITHUB_OUTPUT"]).exists())
+
+        # A stale cached HEAD must not hide a missing matrix tag.
+        self.env["LATEST_TAG"] = ""
+        result = self.run_script(action["runs"]["steps"][0]["run"], False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("HEAD requires a nightly tag", result.stderr)
 
     def test_invalid_effective_collections(self):
         self.seed_pack_db()
@@ -556,7 +597,8 @@ commit = "unrelated"
             with self.subTest(value=value):
                 self.env["COLLECTIONS"] = value
                 self.assertNotEqual(self.run_script(action["runs"]["steps"][0]["run"], False).returncode, 0)
-        shutil.rmtree(Path(self.env["PACK_STATE_DIR"]) / "db")
+        self.stub("git", "exit 0")
+        (Path(self.env["PACK_STATE_DIR"]) / "db/HEAD.toml").touch()
         self.env["COLLECTIONS"] = '["latest"]'
         self.assertNotEqual(self.run_script(action["runs"]["steps"][0]["run"], False).returncode, 0)
 
@@ -621,8 +663,7 @@ commit = "unrelated"
             self.env[key] = "different"
             self.assertNotEqual(self.rerun_names(), original, key)
             self.env[key] = old
-        db = Path(self.env["PACK_STATE_DIR"]) / "db"
-        (db / "nightly-260102.toml").write_text("changed database", encoding="utf-8")
+        self.env["DB_CONTENT"] = "changed database"
         self.assertNotEqual(self.rerun_names(), original)
         self.env["COLLECTIONS"] = '["HEAD"]'
         head_key = self.rerun_names()
@@ -673,6 +714,11 @@ commit = "unrelated"
             "Install dependencies",
         ):
             self.assertGreater(steps.index(step("build", name)), restore_index)
+        load = step("build", "Load selected pack collection")
+        self.assertGreater(steps.index(load), restore_index)
+        self.assertLess(steps.index(load), steps.index(switch))
+        self.assertEqual(load["with"]["effective_collection"], "${{ matrix.effective_collection }}")
+        self.assertEqual(load["with"]["latest_tag"], "${{ needs.get-upstream-matrix.outputs.latest_tag }}")
         # An exact cache keeps the DB but may change the global collection.
         state = Path(self.env["PACK_STATE_DIR"])
         (state / "pack.toml").write_text('collection="wrong"', encoding="utf-8")
@@ -688,14 +734,14 @@ commit = "unrelated"
 test -f "$PACK_STATE_DIR/install/compiler"
 test "$1" = switch
 test "$2" = nightly-260102
-grep -q database-compiler "$PACK_STATE_DIR/db/$2.toml"
+grep -q nightly-260102 "$PACK_STATE_DIR/db/$2.toml"
 printf 'collection="%s"\n' "$2" > "$PACK_STATE_DIR/pack.toml"
 """,
         )
         self.env["COMMAND"] = switch["with"]["command"]
         self.env["WORKING_DIRECTORY"] = str(self.project)
         self.run_script(self.retry_script())
-        self.assertIn("database-compiler", database.read_text(encoding="utf-8"))
+        self.assertIn("nightly-260102 latest", database.read_text(encoding="utf-8"))
         self.assertIn("nightly-260102", (state / "pack.toml").read_text(encoding="utf-8"))
         self.assertEqual((self.project / "pack.toml").read_text(encoding="utf-8"), CUSTOM)
 
