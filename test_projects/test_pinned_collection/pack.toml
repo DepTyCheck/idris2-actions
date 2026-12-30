@@ -1,4 +1,4 @@
-collection = "nightly-261009"
+collection = "nightly-261228"
 
 [custom.all.test_pinned_collection]
 type = "local"

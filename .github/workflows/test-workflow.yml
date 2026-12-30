@@ -18,20 +18,17 @@ jobs:
   # Resolve names without fetching compilers or switching the active collection.
   test-effective-pack-collection:
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     strategy:
       fail-fast: false
       matrix:
         collections:
           - '["HEAD"]'
           - '["latest"]'
-          - '["nightly-260623"]'
+          - '["nightly-261228"]'
     steps:
-      - name: Install jq
-        run: apt-get update && apt-get install -y jq
-
-      - name: Update pack database
-        run: pack update-db
+      - name: Install collection test dependencies
+        run: apt-get update && apt-get install -y git jq python3
 
       - name: Calculate effective pack collections
         id: effective
@@ -42,6 +39,7 @@ jobs:
       - name: Check resolved collection and database hash
         env:
           REQUESTED: ${{ matrix.collections }}
+          LATEST_TAG: ${{ steps.effective.outputs.latest_tag }}
           RESOLVED: ${{ steps.effective.outputs.resolved_collections }}
         run: |
           count=$(printf '%s\n' "$RESOLVED" | jq 'length')
@@ -60,9 +58,13 @@ jobs:
           expected_hash=$(sha256sum < "$db" | cut -c1-16)
           test "$actual_hash" = "$expected_hash"
 
+          if [ "$requested" = latest ] || [ "$requested" = HEAD ]; then
+            [[ "$LATEST_TAG" =~ ^nightly-[0-9]{6}$ ]]
+          else
+            test -z "$LATEST_TAG"
+          fi
           if [ "$requested" = latest ]; then
-            expected=$(find "$state_dir/db" -maxdepth 1 -name '*.toml' ! -name HEAD.toml -exec basename {} .toml \; | LC_ALL=C sort | tail -n 1)
-            test "$effective" = "${expected:-HEAD}"
+            test "$effective" = "$LATEST_TAG"
           else
             test "$effective" = "$requested"
           fi
@@ -72,36 +74,34 @@ jobs:
     env:
       PACK_STATE_DIR: ${{ github.workspace }}/collection-fixture
     steps:
-      - name: Create isolated collection databases and a conflicting active collection
+      - name: Start with a conflicting active collection and no local databases
         run: |
-          mkdir -p "$PACK_STATE_DIR/db"
-          printf 'HEAD database\n' > "$PACK_STATE_DIR/db/HEAD.toml"
-          printf 'older database\n' > "$PACK_STATE_DIR/db/nightly-260101.toml"
-          printf 'newer database\n' > "$PACK_STATE_DIR/db/nightly-260102.toml"
+          mkdir -p "$PACK_STATE_DIR"
           echo 'collection="missing-active-collection"' > "$PACK_STATE_DIR/pack.toml"
 
       - name: Resolve a batch with repeated latest entries
         id: batch
         uses: DepTyCheck/idris2-actions/.github/actions/effective-pack-collection@master
         with:
-          collections: '["latest","HEAD","nightly-260101","latest"]'
+          collections: '["latest","HEAD","nightly-261228","latest"]'
 
       - name: Check order, aliases, and hashes independently of active pack state
         env:
+          LATEST_TAG: ${{ steps.batch.outputs.latest_tag }}
           RESOLVED: ${{ steps.batch.outputs.resolved_collections }}
         run: |
           count=$(printf '%s\n' "$RESOLVED" | jq 'length')
           test "$count" -eq 4
 
           index=0
-          for requested in latest HEAD nightly-260101 latest; do
+          for requested in latest HEAD nightly-261228 latest; do
             row=$(printf '%s\n' "$RESOLVED" | jq -c ".[$index]")
             actual=$(printf '%s\n' "$row" | jq -r '.collection')
             test "$actual" = "$requested"
 
             expected="$requested"
             if [ "$requested" = latest ]; then
-              expected=nightly-260102
+              expected="$LATEST_TAG"
             fi
             effective=$(printf '%s\n' "$row" | jq -r '.effective_collection')
             test "$effective" = "$expected"
@@ -121,33 +121,24 @@ jobs:
         with:
           collections: "[]"
 
-      - name: Leave only the HEAD database
-        run: rm "$PACK_STATE_DIR/db/nightly-260101.toml" "$PACK_STATE_DIR/db/nightly-260102.toml"
-
-      - name: Resolve latest with only HEAD available
-        id: fallback
-        uses: DepTyCheck/idris2-actions/.github/actions/effective-pack-collection@master
-        with:
-          collections: '["latest"]'
-
-      - name: Check empty batch and HEAD fallback
+      - name: Check empty batch
         env:
           EMPTY: ${{ steps.empty.outputs.resolved_collections }}
-          FALLBACK: ${{ steps.fallback.outputs.resolved_collections }}
-        run: |
-          empty_type=$(printf '%s\n' "$EMPTY" | jq -r 'type')
-          test "$empty_type" = array
-          empty_count=$(printf '%s\n' "$EMPTY" | jq 'length')
-          test "$empty_count" -eq 0
+        run: jq -e '. == []' <<< "$EMPTY"
 
-          fallback_count=$(printf '%s\n' "$FALLBACK" | jq 'length')
-          test "$fallback_count" -eq 1
-          requested=$(printf '%s\n' "$FALLBACK" | jq -r '.[0].collection')
-          test "$requested" = latest
-          effective=$(printf '%s\n' "$FALLBACK" | jq -r '.[0].effective_collection')
-          test "$effective" = HEAD
-          db=$(printf '%s\n' "$FALLBACK" | jq -r '.[0].pack_collection_db')
-          test "$db" = "$PACK_STATE_DIR/db/HEAD.toml"
+      - name: Simulate a stale HEAD database restored from cache
+        run: |
+          mv "$PACK_STATE_DIR/db/HEAD.toml" "$PACK_STATE_DIR/expected.toml"
+          echo stale > "$PACK_STATE_DIR/db/HEAD.toml"
+
+      - name: Reload HEAD from the selected nightly
+        uses: DepTyCheck/idris2-actions/.github/actions/effective-pack-collection@master
+        with:
+          effective_collection: HEAD
+          latest_tag: ${{ steps.batch.outputs.latest_tag }}
+
+      - name: Verify the build uses the same database as the matrix
+        run: cmp "$PACK_STATE_DIR/expected.toml" "$PACK_STATE_DIR/db/HEAD.toml"
 
       - name: Reject an unavailable collection
         id: unavailable
@@ -225,8 +216,8 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          jq -e '. == ["nightly-261009"]' <<< "$COLLECTIONS"
-          [[ "$STATE" == *-nightly-261009-nightly-261009-* ]]
+          jq -e '. == ["nightly-261228"]' <<< "$COLLECTIONS"
+          [[ "$STATE" == *-nightly-261228-nightly-261228-* ]]
           artifacts=$(gh api --paginate "/repos/$REPO/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[].name')
           grep -Fx -- "$STATE" <<< "$artifacts"
 
@@ -442,7 +433,7 @@ jobs:
   test-restored-custom-compiler:
     needs: build-custom-compiler-for-cache
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -515,15 +506,15 @@ jobs:
 
   # Build with a hardcoded pack collection.
   # Different ipkg_path from the cache jobs, so it can run beside them.
-  build-root-nightly-260407:
+  build-root-nightly-261221:
     uses: DepTyCheck/idris2-actions/.github/workflows/build-and-test.yml@master
     with:
-      pack_collections: '["nightly-260407"]'
+      pack_collections: '["nightly-261221"]'
 
   run-root-cached:
     needs: build-root-for-cache
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     strategy:
       fail-fast: false
       matrix:
@@ -582,7 +573,7 @@ jobs:
   run-root-single-collection:
     needs: build-root-for-cache
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     outputs:
       state: ${{ steps.upload-pack-state.outputs.state }}
     steps:
@@ -619,7 +610,7 @@ jobs:
       - build-root-for-cache
       - run-root-single-collection
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6

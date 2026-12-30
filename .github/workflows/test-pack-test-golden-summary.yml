@@ -11,7 +11,7 @@ jobs:
   summary:
     name: Pack test / ${{ matrix.scenario }}
     runs-on: ubuntu-latest
-    container: ghcr.io/stefan-hoeck/idris2-pack:latest
+    container: ghcr.io/idris-community/idris2-pack:latest
     strategy:
       fail-fast: false
       matrix:
