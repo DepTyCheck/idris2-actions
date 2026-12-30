@@ -2,7 +2,7 @@
 
 import unittest
 
-from test_workflow import WORKFLOW, step
+from workflow_helpers import WORKFLOW, step
 
 
 class FailurePolicyTests(unittest.TestCase):
